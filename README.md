@@ -7,3 +7,5 @@ the phone that uses it. This repository holds code only (no chore names, notes o
 Files: `index.html`, `app.js` (plain JavaScript), `style.css` (screen and one-page print sheet),
 `manifest.webmanifest` and icons (home-screen web app). Browser tests live in the private data
 repository (they use chore data). After deploy only bugs are fixed; ideas go to `V2.md` in the data repository.
+
+Releasing a change: bump the same version string in `app.js` (VERSION), `version.json` and the two `?v=` in `index.html` (the data repo browser test checks they match). Installed apps pick it up on next open or Refresh.
