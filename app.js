@@ -1,0 +1,467 @@
+/* Chore planner page. Plain JavaScript, no libraries.
+ *
+ * All chore data lives in the PRIVATE repo OWNER/DATA_REPO and is read and written through the
+ * GitHub REST API with James's fine-grained token, kept only in this device's localStorage.
+ * This public page contains no chore names, notes or tokens.
+ *
+ * Every piece of user or repo text is put on the page with textContent, never innerHTML.
+ */
+"use strict";
+
+const OWNER = "James-Rice-phd";
+const DATA_REPO = "chores-data";
+const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
+const ACTIONS_URL = `https://github.com/${OWNER}/${DATA_REPO}/actions/workflows/weekly.yml`;
+const TOKEN_KEY = "chores.token";
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const DAY3 = DAYS.map(d => d.slice(0, 3));
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+const state = {
+  token: null,
+  view: "today",       // "today" | "week"
+  shown: null,         // week key shown in the Week view
+  files: {},           // path -> {data, sha} | null (missing)
+  editingNote: null,   // chore id whose note editor is open
+  keepShown: new Set(),// carry-over items recorded this session stay listed until the next load
+  error: null,
+};
+
+/* ------------------------------------------------------------------ dates */
+function iso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function parseIso(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+function today() { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+function sundayOf(d) { return addDays(d, -d.getDay()); }
+function thisWeekKey() { return iso(sundayOf(today())); }
+function weekKeyOffset(key, n) { return iso(addDays(parseIso(key), 7 * n)); }
+function weekRange(key, long) {
+  const a = parseIso(key), b = addDays(a, 6), M = long ? MONTHS_LONG : MONTHS;
+  const left = a.getMonth() === b.getMonth() ? `${a.getDate()}` : `${a.getDate()} ${M[a.getMonth()]}`;
+  return `${left}–${b.getDate()} ${M[b.getMonth()]} ${b.getFullYear()}`;
+}
+function fmtMin(m) {
+  m = Math.round(m);
+  const h = Math.floor(m / 60), r = m % 60;
+  return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`;
+}
+function weekPath(key) { return `weeks/${key}.json`; }
+
+/* ------------------------------------------------------------------ GitHub API */
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+
+function b64ToUtf8(b64) {
+  const bin = atob(b64.replace(/\s/g, ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function utf8ToB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function gh(path, opts = {}) {
+  const res = await fetch(`${API}${path}`, {
+    method: opts.method || "GET",
+    cache: "no-store",
+    headers: {
+      "Accept": "application/vnd.github+json",
+      "Authorization": `Bearer ${state.token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(opts.body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (res.status === 404 && opts.allow404) return null;
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { msg = (await res.json()).message || msg; } catch (_) { /* ignore */ }
+    throw new ApiError(res.status, msg);
+  }
+  return res.json();
+}
+
+async function readFile(path) {
+  const j = await gh(`/contents/${path}?t=${Date.now()}`, { allow404: true });
+  if (!j) { state.files[path] = null; return null; }
+  const f = { data: JSON.parse(b64ToUtf8(j.content)), sha: j.sha };
+  state.files[path] = f;
+  return f;
+}
+
+/* Writes are queued per file so quick taps never race each other. Each write starts from the
+ * copy we hold; if GitHub says the file changed underneath (another tab, the Saturday job),
+ * we re-read it, re-apply the same change and try again. */
+const queues = {};
+let pending = 0;
+function updateFile(path, mutate, message) {
+  const run = async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const cur = attempt === 0 && state.files[path] ? state.files[path] : await readFile(path);
+      if (!cur) throw new ApiError(404, `${path} is missing`);
+      const data = JSON.parse(JSON.stringify(cur.data));
+      mutate(data);
+      try {
+        const j = await gh(`/contents/${path}`, {
+          method: "PUT",
+          body: { message, sha: cur.sha, content: utf8ToB64(JSON.stringify(data, null, 1) + "\n") },
+        });
+        state.files[path] = { data, sha: j.content.sha };
+        return;
+      } catch (e) {
+        if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 422)) throw e;
+      }
+    }
+    throw new ApiError(409, "the file kept changing; please try again");
+  };
+  pending++;
+  queues[path] = (queues[path] || Promise.resolve()).catch(() => {}).then(run)
+    .finally(() => { pending--; });
+  return queues[path];
+}
+
+/* ------------------------------------------------------------------ helpers on week files */
+function week(key) { const f = state.files[weekPath(key)]; return f ? f.data : null; }
+function notes() { const f = state.files["notes.json"]; return f ? f.data : {}; }
+function otherOf(w, p) { return w.people[0] === p ? w.people[1] : w.people[0]; }
+function rec(w, item) { return (w.records || {})[item.id] || null; }
+
+function creditTotals(w) {
+  const t = {}; w.people.forEach(p => { t[p] = 0; });
+  const byId = Object.fromEntries(w.items.map(i => [i.id, i]));
+  for (const [id, r] of Object.entries(w.records || {})) {
+    const it = byId[id];
+    if (it && r && it.w[r.by] !== undefined) t[r.by] += it.w[r.by];
+  }
+  return t;
+}
+
+/* ------------------------------------------------------------------ recording */
+function setRecord(key, item, by) {
+  const w = week(key);
+  const at = new Date().toISOString();
+  if (key === thisWeekKey() && item.day < today().getDay()) state.keepShown.add(item.id);
+  const apply = d => {
+    d.records = d.records || {};
+    if (by) d.records[item.id] = { by, at }; else delete d.records[item.id];
+  };
+  apply(w);                       // show it at once
+  render();
+  const label = by ? `${item.name} (${DAY3[item.day]}) done by ${by}` : `${item.name} (${DAY3[item.day]}) cleared`;
+  updateFile(weekPath(key), apply, label).then(render).catch(e => {
+    toast(`Not saved: ${e.message}. Reloading.`);
+    readFile(weekPath(key)).then(render, () => {});
+  });
+}
+
+function tapTick(key, item) {
+  const w = week(key);
+  setRecord(key, item, rec(w, item) ? null : item.assignee);
+}
+function tapSwitch(key, item) {
+  const w = week(key), r = rec(w, item), other = otherOf(w, item.assignee);
+  setRecord(key, item, r && r.by === other ? item.assignee : other);
+}
+
+function saveNote(choreId, text) {
+  const apply = d => {
+    const t = text.trim();
+    if (t) d[choreId] = { text: t, date: iso(today()) }; else delete d[choreId];
+  };
+  if (!state.files["notes.json"]) state.files["notes.json"] = { data: {}, sha: null };
+  apply(state.files["notes.json"].data);
+  state.editingNote = null;
+  render();
+  updateFile("notes.json", apply, `Note on ${choreId}`).then(render).catch(e => {
+    toast(`Note not saved: ${e.message}. Reloading.`);
+    readFile("notes.json").then(render, () => {});
+  });
+}
+
+/* ------------------------------------------------------------------ DOM helpers */
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+let toastTimer = null;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+}
+
+/* ------------------------------------------------------------------ rows */
+function noteLine(choreId) {
+  const n = notes()[choreId];
+  if (!n) return null;
+  return el("div", { class: "note" }, el("span", { class: "note-date", text: `${n.date}: ` }), n.text);
+}
+
+function noteEditor(choreId) {
+  const n = notes()[choreId];
+  const ta = el("textarea", { rows: 3, maxlength: 500, "aria-label": "Note" });
+  ta.value = n ? n.text : "";
+  setTimeout(() => ta.focus(), 0);
+  return el("div", { class: "note-edit" }, ta,
+    el("div", { class: "note-btns" },
+      el("button", { class: "btn small", onclick: () => saveNote(choreId, ta.value), text: "Save note" }),
+      el("button", { class: "btn small ghost", onclick: () => { state.editingNote = null; render(); }, text: "Cancel" })));
+}
+
+function row(key, item, opts = {}) {
+  const w = week(key), r = rec(w, item), other = otherOf(w, item.assignee);
+  const done = !!r, byOther = r && r.by === other;
+  const tick = el("button", {
+    class: `tick${done ? " on" : ""}${byOther ? " swapped" : ""}`,
+    "aria-label": done ? `Clear ${item.name}` : `Mark ${item.name} done by ${item.assignee}`,
+    onclick: () => tapTick(key, item),
+  }, done ? (byOther ? r.by[0] : "✓") : "");
+  const meta = [];
+  if (opts.carry) meta.push(el("span", { class: "tag", text: `carry over · ${DAY3[item.day]}` }));
+  if (opts.showWho) meta.push(el("span", { class: "who", text: item.assignee }));
+  if (done) meta.push(el("span", { class: byOther ? "status swapped" : "status", text: `done by ${r.by}` }));
+  const sw = el("button", {
+    class: "btn small ghost switch",
+    onclick: () => tapSwitch(key, item),
+    text: byOther ? `${item.assignee} did it` : `${other} did it`,
+  });
+  const noteBtn = el("button", {
+    class: "btn small ghost", "aria-label": `Note on ${item.name}`,
+    onclick: () => { state.editingNote = state.editingNote === item.chore ? null : item.chore; render(); },
+    text: "Note",
+  });
+  return el("li", { class: `row${done ? " done" : ""}`, "data-id": item.id },
+    tick,
+    el("div", { class: "body" },
+      el("div", { class: "name", text: item.name }),
+      meta.length ? el("div", { class: "meta" }, meta) : null,
+      noteLine(item.chore),
+      state.editingNote === item.chore ? noteEditor(item.chore) : null),
+    el("div", { class: "actions" }, sw, noteBtn));
+}
+
+/* ------------------------------------------------------------------ views */
+function header() {
+  const tab = (v, label) => el("button", {
+    class: `tab${state.view === v ? " active" : ""}`, "aria-pressed": state.view === v ? "true" : "false",
+    onclick: () => { state.view = v; state.editingNote = null; if (v === "week") state.shown = defaultShownWeek(); render(); },
+    text: label,
+  });
+  return el("header", { class: "top" },
+    el("div", { class: "tabs" }, tab("today", "Today"), tab("week", "Week")),
+    el("button", { class: "btn small ghost", onclick: () => reload(true), text: "Refresh" }));
+}
+
+function missingWeekBox(key) {
+  const next = weekKeyOffset(key, 1);
+  return el("div", { class: "card warn" },
+    el("p", { text: `The plan for the week of ${weekRange(key, true)} is missing.` }),
+    week(next) ? el("p", { text: "Next week's plan is ready: open the Week view to see or print it." })
+      : el("p", {}, "The Saturday job may have failed (GitHub emails you when it does). You can run it by hand: ",
+        el("a", { href: ACTIONS_URL, target: "_blank", rel: "noopener", text: "Actions → weekly-plan → Run workflow" }), "."));
+}
+
+function progress(key) {
+  const w = week(key), t = creditTotals(w), dow = today().getDay();
+  return el("div", { class: "card progress" }, w.people.map(p => {
+    const total = w.planned[p] || 0, done = t[p] || 0;
+    const pct = total ? Math.min(100, Math.round(100 * done / total)) : 0;
+    const label = dow <= 3 ? `${fmtMin(done)} done` : `${fmtMin(Math.max(0, total - done))} left`;
+    return el("div", { class: "pbar" },
+      el("div", { class: "plabel" }, el("strong", { text: p }), el("span", { text: label })),
+      el("div", { class: "track" }, fill(pct)));
+  }));
+}
+
+function fill(pct) { const f = el("div", { class: "fill" }); f.style.width = `${pct}%`; return f; }
+
+function sundaySummary(key) {
+  const w = week(key), prev = week(weekKeyOffset(key, -1));
+  const [a, b] = w.people;
+  const parts = [];
+  if (prev) {
+    const t = creditTotals(prev);
+    parts.push(`Last week: ${a} ${fmtMin(t[a])}, ${b} ${fmtMin(t[b])}.`);
+  }
+  const h = w.history4 || {};
+  const tot = (h[a] || 0) + (h[b] || 0);
+  if (w.history_weeks && tot > 0) {
+    const gap = Math.abs(h[a] - h[b]) / (tot / 2);
+    parts.push(`Over ${w.history_weeks} week${w.history_weeks > 1 ? "s" : ""}: ${gap <= 0.10 ? "balanced" : `${h[a] > h[b] ? a : b} ahead`}.`);
+  }
+  parts.push("Completions recorded before 9:17 pm Saturday count in the next week's balance; later ones from the week after.");
+  return el("div", { class: "card summary" }, el("p", { text: parts.join(" ") }));
+}
+
+function todayView() {
+  const key = thisWeekKey(), w = week(key), dow = today().getDay();
+  const out = [el("h1", {}, `${DAYS[dow]} `, el("span", { class: "muted", text: `${today().getDate()} ${MONTHS[today().getMonth()]}` }))];
+  if (!w) { out.push(missingWeekBox(key)); return out; }
+  if (dow === 0) out.push(sundaySummary(key));
+  out.push(progress(key));
+  const carry = w.items.filter(i => i.day < dow && (!rec(w, i) || state.keepShown.has(i.id)));
+  if (carry.length) {
+    out.push(el("h2", { text: "Carry over" }));
+    out.push(el("ul", { class: "list" }, carry.map(i => row(key, i, { carry: true, showWho: true }))));
+  }
+  for (const p of w.people) {
+    const mine = w.items.filter(i => i.day === dow && i.assignee === p);
+    out.push(el("h2", { text: p }));
+    out.push(mine.length ? el("ul", { class: "list" }, mine.map(i => row(key, i))) : el("p", { class: "muted", text: "Nothing today." }));
+  }
+  return out;
+}
+
+function defaultShownWeek() {
+  const cur = thisWeekKey();
+  if (!week(cur) && week(weekKeyOffset(cur, 1))) return weekKeyOffset(cur, 1);
+  return cur;
+}
+
+function weekView() {
+  const cur = thisWeekKey(), key = state.shown || cur, w = week(key);
+  const prevKey = weekKeyOffset(cur, -1), nextKey = weekKeyOffset(cur, 1);
+  const nav = el("div", { class: "weeknav" },
+    key !== prevKey && week(prevKey) && key === cur
+      ? el("button", { class: "btn small ghost", onclick: () => { state.shown = prevKey; render(); }, text: "‹ Last week" }) : el("span"),
+    el("strong", { text: weekRange(key) }),
+    key === prevKey ? el("button", { class: "btn small ghost", onclick: () => { state.shown = cur; render(); }, text: "This week ›" })
+      : key === cur && week(nextKey) ? el("button", { class: "btn small ghost", onclick: () => { state.shown = nextKey; render(); }, text: "Next week ›" })
+        : key === nextKey ? el("button", { class: "btn small ghost", onclick: () => { state.shown = cur; render(); }, text: "‹ This week" }) : el("span"));
+  const out = [nav];
+  if (!w) { out.push(missingWeekBox(key)); return out; }
+  out.push(el("div", { class: "printbar" },
+    el("button", { class: "btn", onclick: () => { buildSheet(key); window.print(); }, text: "Print this week" }),
+    key === nextKey ? el("span", { class: "muted", text: "Starts Sunday." }) : null));
+  const isCur = key === cur, dow = today().getDay();
+  for (let d = 0; d < 7; d++) {
+    const date = addDays(parseIso(key), d);
+    out.push(el("section", { class: `day${isCur && d === dow ? " today" : ""}` },
+      el("h2", { text: `${DAYS[d]} ${date.getDate()} ${MONTHS[date.getMonth()]}` }),
+      el("div", { class: "cols" }, w.people.map(p => el("div", { class: "col" },
+        el("h3", { text: p }),
+        el("ul", { class: "list" }, w.items.filter(i => i.day === d && i.assignee === p).map(i => row(key, i))))))));
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ print sheet */
+function buildSheet(key) {
+  const w = week(key), sheet = document.getElementById("sheet"), n = notes();
+  sheet.replaceChildren();
+  if (!w) return;
+  const sun = parseIso(key);
+  sheet.append(el("h1", { text: `Chores · ${weekRange(key, true)}` }));
+  const grids = el("div", { class: "grids" });
+  for (const p of w.people) {
+    const mine = w.items.filter(i => i.assignee === p);
+    const order = [];
+    for (const it of mine) if (!order.includes(it.chore)) order.push(it.chore);
+    const first = Object.fromEntries(mine.map(i => [i.chore, i])); // any instance, for name and kind
+    order.sort((x, y) => (first[x].kind === "daily" ? 0 : 1) - (first[y].kind === "daily" ? 0 : 1)
+      || (first[x].kind === "daily" ? 0 : Math.min(...mine.filter(i => i.chore === x).map(i => i.day)) - Math.min(...mine.filter(i => i.chore === y).map(i => i.day))));
+    const thead = el("tr", {}, el("th", { class: "who", text: p }),
+      DAY3.map((d, k) => el("th", { class: "dcol" }, d, el("br"), String(addDays(sun, k).getDate()))));
+    const rows = order.map(cid => {
+      const days = new Set(mine.filter(i => i.chore === cid).map(i => i.day));
+      const note = n[cid] ? n[cid].text.slice(0, 80) : null;
+      return el("tr", {},
+        el("td", { class: "cname" }, el("div", { text: first[cid].name }), note ? el("div", { class: "pnote", text: note }) : null),
+        [0, 1, 2, 3, 4, 5, 6].map(d => el("td", { class: "cell" }, days.has(d) ? el("span", { class: "box" }) : null)));
+    });
+    grids.append(el("table", { class: "grid" }, el("thead", {}, thead), el("tbody", {}, rows)));
+  }
+  sheet.append(grids);
+  sheet.append(el("div", { class: "notesbox" }, el("div", { class: "nlabel", text: "Notes" }),
+    [1, 2, 3, 4].map(() => el("div", { class: "rule" }))));
+}
+
+/* ------------------------------------------------------------------ token set-up */
+function setupView() {
+  const input = el("input", { type: "password", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "github_pat_…", "aria-label": "GitHub token" });
+  const save = async () => {
+    const t = input.value.trim();
+    if (!t) return;
+    state.token = t;
+    state.error = null;
+    try {
+      await gh("");                         // can this token see the data repo?
+      localStorage.setItem(TOKEN_KEY, t);
+      await reload(true);
+    } catch (e) {
+      state.token = null;
+      state.files = {};
+      state.error = e.status === 401 ? "GitHub rejected this token (wrong, expired or revoked)."
+        : e.status === 404 || e.status === 403 ? "This token cannot see the chores-data repository."
+          : `Could not reach GitHub: ${e.message}`;
+      render();
+    }
+  };
+  return [
+    el("h1", { text: "Chores" }),
+    el("div", { class: "card" },
+      el("p", { text: "Paste your GitHub token to open the chore plan. It is kept only on this device." }),
+      input,
+      el("button", { class: "btn", onclick: save, text: "Save" }),
+      state.error ? el("p", { class: "error", text: state.error }) : null),
+  ];
+}
+
+function footer() {
+  return el("footer", { class: "foot" },
+    el("button", {
+      class: "linkish", text: "Forget token on this device",
+      onclick: () => { localStorage.removeItem(TOKEN_KEY); state.token = null; state.files = {}; render(); },
+    }));
+}
+
+/* ------------------------------------------------------------------ load and render */
+function render() {
+  const app = document.getElementById("app");
+  if (!state.token) { app.replaceChildren(...setupView()); return; }
+  const body = state.view === "week" ? weekView() : todayView();
+  app.replaceChildren(header(), ...body, footer());
+  buildSheet(state.view === "week" ? (state.shown || thisWeekKey()) : thisWeekKey());
+}
+
+async function reload(showErrors) {
+  const cur = thisWeekKey();
+  state.keepShown.clear();
+  try {
+    await Promise.all([readFile(weekPath(cur)), readFile(weekPath(weekKeyOffset(cur, -1))),
+      readFile(weekPath(weekKeyOffset(cur, 1))), readFile("notes.json")]);
+    if (state.view === "week" && !state.shown) state.shown = defaultShownWeek();
+    render();
+  } catch (e) {
+    if (e.status === 401 || e.status === 404 || e.status === 403) {
+      localStorage.removeItem(TOKEN_KEY);
+      state.token = null; state.files = {};
+      state.error = e.status === 401 ? "GitHub rejected the saved token (expired or revoked). Paste a new one."
+        : "The saved token cannot see the chores-data repository.";
+      render();
+    } else if (showErrors) {
+      toast(`Could not load: ${e.message}`);
+    }
+  }
+}
+
+window.addEventListener("beforeprint", () => buildSheet(state.view === "week" ? (state.shown || thisWeekKey()) : thisWeekKey()));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state.token && !pending) reload(false); });
+
+state.token = localStorage.getItem(TOKEN_KEY);
+render();
+if (state.token) reload(true);

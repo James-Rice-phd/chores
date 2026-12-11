@@ -1,0 +1,87 @@
+/* Screen */
+:root {
+  --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #f5f5f7; --card: #fff;
+  --accent: #2f6f4f; --accent-soft: #e3f0e8; --swap: #8a5a00; --swap-soft: #fbeed5; --warn: #fff4d6;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+main { max-width: 900px; margin: 0 auto; padding: 8px 14px 40px; }
+h1 { font-size: 26px; margin: 10px 0 12px; }
+h2 { font-size: 17px; margin: 18px 0 6px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 6px 0 4px; }
+.muted { color: var(--muted); font-weight: normal; }
+.pad { padding: 20px; }
+.card { background: var(--card); border-radius: 12px; padding: 12px 14px; margin: 10px 0; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.card.warn { background: var(--warn); }
+.card p { margin: 6px 0; }
+.error { color: #b00020; }
+input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+.btn { font: inherit; font-size: 15px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 9px 14px; cursor: pointer; }
+.btn.small { font-size: 13px; padding: 6px 9px; }
+.btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+.linkish { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 2; }
+.tabs { display: flex; background: #e8e8ed; border-radius: 9px; padding: 2px; }
+.tab { font: inherit; font-size: 15px; border: 0; background: transparent; padding: 6px 16px; border-radius: 7px; cursor: pointer; color: var(--fg); }
+.tab.active { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
+.list { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border-radius: 10px; padding: 10px; margin: 6px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.row.done .name { color: var(--muted); text-decoration: line-through; }
+.tick { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
+.tick.on { background: var(--accent); border-color: var(--accent); }
+.tick.swapped { background: var(--swap); border-color: var(--swap); }
+.body { flex: 1; min-width: 0; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 13px; }
+.tag { background: var(--warn); border-radius: 5px; padding: 0 6px; }
+.who { color: var(--muted); }
+.status { color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 6px; }
+.status.swapped { color: var(--swap); background: var(--swap-soft); }
+.note { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-date { font-variant-numeric: tabular-nums; }
+.note-edit textarea { width: 100%; font: inherit; font-size: 16px; margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.note-btns { display: flex; gap: 6px; margin-top: 4px; }
+.actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; flex: none; }
+.progress .pbar { margin: 6px 0; }
+.plabel { display: flex; justify-content: space-between; font-size: 14px; }
+.track { height: 10px; background: #e8e8ed; border-radius: 5px; overflow: hidden; margin-top: 3px; }
+.fill { height: 100%; background: var(--accent); }
+.summary p { font-size: 14px; }
+.weeknav { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; gap: 8px; }
+.printbar { display: flex; gap: 10px; align-items: center; margin: 4px 0 8px; }
+.day { margin: 10px 0 16px; }
+.day.today h2::after { content: " · today"; color: var(--accent); font-weight: 600; }
+.cols { display: grid; grid-template-columns: 1fr; gap: 4px 14px; }
+@media (min-width: 640px) { .cols { grid-template-columns: 1fr 1fr; } }
+.foot { margin-top: 30px; text-align: center; }
+#toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; z-index: 5; }
+#toast[hidden] { display: none; }
+#sheet { display: none; }
+
+/* Print: only the one-page paper sheet. US Letter landscape, black and white. */
+@page { size: letter landscape; margin: 0.35in; }
+@media print {
+  html, body { background: #fff !important; padding: 0 !important; }
+  body { color: #000; font-family: Helvetica, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  main, #toast { display: none !important; }
+  #sheet { display: block; width: 10.3in; max-height: 7.8in; overflow: hidden; }
+  #sheet h1 { font-size: 15pt; margin: 0 0 0.08in; }
+  .grids { display: flex; gap: 0.2in; align-items: flex-start; }
+  .grid { width: 5.05in; border-collapse: collapse; table-layout: fixed; }
+  .grid th, .grid td { border: 0.75pt solid #000; padding: 2pt 3pt; vertical-align: middle; }
+  .grid th { font-size: 8pt; font-weight: 600; text-align: center; line-height: 1.15; }
+  .grid th.who { width: 2.3in; font-size: 12pt; text-align: left; }
+  .grid td.cname { font-size: 8.5pt; line-height: 1.2; }
+  .pnote { font-size: 6.5pt; font-style: italic; margin-top: 1pt; overflow-wrap: anywhere; }
+  .grid td.cell { text-align: center; }
+  .box { display: inline-block; width: 11pt; height: 11pt; border: 1pt solid #000; vertical-align: middle; }
+  .grid tr { page-break-inside: avoid; break-inside: avoid; }
+  .notesbox { margin-top: 0.12in; border: 0.75pt solid #000; padding: 3pt 6pt 6pt; }
+  .nlabel { font-size: 9pt; font-weight: 600; }
+  .rule { border-bottom: 0.5pt solid #000; height: 0.24in; }
+}
