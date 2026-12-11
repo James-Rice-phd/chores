@@ -104,6 +104,7 @@ html.side-status .top { padding-top: 8px; }
 #toast[hidden] { display: none; }
 /* Unfolded: Today | Week as two pages, gutter over the fold. Inside a pane, one column. */
 .split { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-items: start; }
+.lefthint { font-size: 13px; margin: 2px 0 6px; }
 .split .pane { min-width: 0; height: 80vh; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .split .pane .weeknav { position: sticky; top: 0; background: var(--bg); z-index: 1; margin-top: 0; padding: 6px 0; }
 .split .people, .split .cols { display: block; }
@@ -154,3 +155,4 @@ body.printmode #sheet { display: block; width: 10.3in; margin: 0 auto; backgroun
   main, #toast { display: none !important; }
   #sheet { display: block !important; width: 10.3in !important; max-height: 7.8in; overflow: hidden; padding: 0 !important; margin: 0 !important; }
 }
+main:has(> .split) { padding-bottom: 0; }

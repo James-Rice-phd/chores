@@ -8,7 +8,7 @@
  */
 "use strict";
 
-const VERSION = "2026-12-11.6";       // must match version.json and the ?v= in index.html
+const VERSION = "2026-12-11.7";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -259,7 +259,7 @@ function row(key, item, opts = {}) {
 function header() {
   const tab = (v, label) => el("button", {
     class: `tab${state.view === v ? " active" : ""}`, "aria-pressed": state.view === v ? "true" : "false",
-    onclick: () => { state.view = v; state.editingNote = null; if (v === "week") state.shown = defaultShownWeek(); render(); },
+    onclick: () => { state.view = v; state.editingNote = null; if (v === "week") state.shown = defaultShownWeek(); render(); window.scrollTo(0, 0); },
     text: label,
   });
   return el("header", { class: "top" },
@@ -346,13 +346,21 @@ function todayView() {
   return out;
 }
 
+/* Which day of the shown week the left page of the open book already lists. */
+function leftPageDay() {
+  const cur = thisWeekKey();
+  if (state.shown === cur && week(cur)) return today().getDay();
+  if (!week(cur) && state.shown === weekKeyOffset(cur, 1) && !week(weekKeyOffset(cur, -1))) return 0;
+  return null;
+}
+
 function defaultShownWeek() {
   const cur = thisWeekKey();
   if (!week(cur) && week(weekKeyOffset(cur, 1))) return weekKeyOffset(cur, 1);
   return cur;
 }
 
-function weekView() {
+function weekView(opts = {}) {
   const cur = thisWeekKey(), key = state.shown || cur, w = week(key);
   const prevKey = weekKeyOffset(cur, -1), nextKey = weekKeyOffset(cur, 1);
   const nav = el("div", { class: "weeknav" },
@@ -370,7 +378,12 @@ function weekView() {
   const isCur = key === cur, dow = today().getDay();
   // This week opens on today: today to Saturday, then the days already past under a divider.
   // Other weeks (last week, next week) and the printed sheet keep Sunday to Saturday.
-  const order = isCur ? [...Array(7).keys()].slice(dow).concat([...Array(7).keys()].slice(0, dow)) : [...Array(7).keys()];
+  let order = isCur ? [...Array(7).keys()].slice(dow).concat([...Array(7).keys()].slice(0, dow)) : [...Array(7).keys()];
+  // Open book: the day on the left page (today, or Sunday before the first week) is not repeated.
+  if (opts.skipDay !== undefined && opts.skipDay !== null) {
+    order = order.filter(d => d !== opts.skipDay);
+    out.push(el("p", { class: "muted lefthint", text: `${DAYS[opts.skipDay]} is on the left page.` }));
+  }
   for (const d of order) {
     if (isCur && dow > 0 && d === 0) out.push(el("div", { class: "divider", role: "separator" }, el("span", { text: "Earlier this week" })));
     const date = addDays(parseIso(key), d);
@@ -508,21 +521,20 @@ function render() {
     if (!state.shown || !week(state.shown)) state.shown = defaultShownWeek();
     body = [el("div", { class: "split" },
       el("div", { class: "pane" }, ...todayView()),
-      el("div", { class: "pane" }, ...weekView()))];
+      el("div", { class: "pane" }, ...weekView({ skipDay: leftPageDay() })))];
   } else {
     body = state.view === "week" ? weekView() : todayView();
   }
   const keep = [...app.querySelectorAll(".split .pane")].map(e => e.scrollTop);
-  app.replaceChildren(header(), ...body, footer());
+  if (body[0] && body[0].classList && body[0].classList.contains("split")) {
+    body[0].firstChild.append(footer());
+    app.replaceChildren(header(), ...body);
+  } else {
+    app.replaceChildren(header(), ...body, footer());
+  }
   const panes = app.querySelectorAll(".split .pane");
   if (panes.length === 2) {
-    const days = panes[1].querySelectorAll(".day");
-    const t = panes[1].querySelector(".day.today") || (state.shown > thisWeekKey() && days.length > 1 ? days[1] : null);
-    if (!state.paneAtToday && t) {  // first time open: right page starts at today
-      const nav = panes[1].querySelector(".weeknav");
-      panes[1].scrollTop = t.offsetTop - panes[1].offsetTop - (nav ? nav.offsetHeight : 0) - 8;
-      state.paneAtToday = true;
-    } else if (keep.length === 2) { panes[0].scrollTop = keep[0]; panes[1].scrollTop = keep[1]; }
+    if (keep.length === 2) { panes[0].scrollTop = keep[0]; panes[1].scrollTop = keep[1]; }
   }
   sizePanes();
   buildSheet(state.view === "week" || WIDE.matches ? (state.shown || thisWeekKey()) : thisWeekKey());
@@ -598,7 +610,7 @@ if (PRINT_DATA) {
   });
   checkForUpdate();
   measureInsets();
-  WIDE.addEventListener("change", () => { state.paneAtToday = false; if (state.token) render(); });
+  WIDE.addEventListener("change", () => { if (state.token) { render(); window.scrollTo(0, 0); } });
   state.token = localStorage.getItem(TOKEN_KEY);
   render();
   if (state.token) reload(true);
