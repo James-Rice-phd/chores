@@ -70,18 +70,18 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
   body { color: #000; font-family: Helvetica, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   main, #toast { display: none !important; }
   #sheet { display: block; width: 10.3in; max-height: 7.8in; overflow: hidden; }
-  #sheet h1 { font-size: 15pt; margin: 0 0 0.08in; }
+  #sheet h1 { font-size: 14pt; margin: 0 0 0.06in; }
   .grids { display: flex; gap: 0.2in; align-items: flex-start; }
   .grid { width: 5.05in; border-collapse: collapse; table-layout: fixed; }
-  .grid th, .grid td { border: 0.75pt solid #000; padding: 2pt 3pt; vertical-align: middle; }
+  .grid th, .grid td { border: 0.75pt solid #000; padding: 1pt 3pt; vertical-align: middle; }
   .grid th { font-size: 8pt; font-weight: 600; text-align: center; line-height: 1.15; }
-  .grid th.who { width: 2.3in; font-size: 12pt; text-align: left; }
-  .grid td.cname { font-size: 8.5pt; line-height: 1.2; }
-  .pnote { font-size: 6.5pt; font-style: italic; margin-top: 1pt; overflow-wrap: anywhere; }
+  .grid th.who { width: 2.6in; font-size: 12pt; text-align: left; }
+  .grid td.cname { font-size: 8pt; line-height: 1.12; }
+  .pnote { font-size: 6pt; line-height: 1.1; font-style: italic; overflow-wrap: anywhere; }
   .grid td.cell { text-align: center; }
-  .box { display: inline-block; width: 11pt; height: 11pt; border: 1pt solid #000; vertical-align: middle; }
+  .box { display: inline-block; width: 10pt; height: 10pt; border: 1pt solid #000; vertical-align: middle; }
   .grid tr { page-break-inside: avoid; break-inside: avoid; }
-  .notesbox { margin-top: 0.12in; border: 0.75pt solid #000; padding: 3pt 6pt 6pt; }
+  .notesbox { margin-top: 0.08in; border: 0.75pt solid #000; padding: 3pt 6pt 6pt; }
   .nlabel { font-size: 9pt; font-weight: 600; }
-  .rule { border-bottom: 0.5pt solid #000; height: 0.24in; }
+  .rule { border-bottom: 0.5pt solid #000; height: 0.22in; }
 }
