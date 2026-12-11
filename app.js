@@ -8,7 +8,7 @@
  */
 "use strict";
 
-const VERSION = "2026-12-11.5";       // must match version.json and the ?v= in index.html
+const VERSION = "2026-12-11.6";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -368,9 +368,13 @@ function weekView() {
     el("button", { class: "btn", onclick: () => printWeek(key), text: "Print this week" }),
     key === nextKey ? el("span", { class: "muted", text: "Starts Sunday." }) : null));
   const isCur = key === cur, dow = today().getDay();
-  for (let d = 0; d < 7; d++) {
+  // This week opens on today: today to Saturday, then the days already past under a divider.
+  // Other weeks (last week, next week) and the printed sheet keep Sunday to Saturday.
+  const order = isCur ? [...Array(7).keys()].slice(dow).concat([...Array(7).keys()].slice(0, dow)) : [...Array(7).keys()];
+  for (const d of order) {
+    if (isCur && dow > 0 && d === 0) out.push(el("div", { class: "divider", role: "separator" }, el("span", { text: "Earlier this week" })));
     const date = addDays(parseIso(key), d);
-    out.push(el("section", { class: `day${isCur && d === dow ? " today" : ""}` },
+    out.push(el("section", { class: `day${isCur && d === dow ? " today" : ""}${isCur && d < dow ? " past" : ""}` },
       el("h2", { text: `${DAYS[d]} ${date.getDate()} ${MONTHS[date.getMonth()]}` }),
       el("div", { class: "cols" }, w.people.map(p => el("div", { class: "col" },
         el("h3", { text: p }),

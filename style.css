@@ -84,6 +84,9 @@ html.side-status .top { padding-top: 8px; }
 .weeknav { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; gap: 8px; }
 .printbar { display: flex; gap: 10px; align-items: center; margin: 4px 0 8px; }
 .day { margin: 10px 0 16px; }
+.divider { display: flex; align-items: center; gap: 10px; margin: 26px 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 2px dashed var(--line); }
+.day.past h2 { color: var(--muted); }
 .day.today h2::after { content: " · today"; color: var(--accent); font-weight: 600; }
 .cols { display: grid; grid-template-columns: 1fr; gap: 4px 14px; }
 /* iPhone Duo (WebKit, Safari 27.1): outer display 382 px wide portrait, 594 x ~380 landscape;
