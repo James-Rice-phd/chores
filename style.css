@@ -181,3 +181,30 @@ html.rail .lbl-long { display: none; }
 html.rail .lbl-short { display: block; }
 html.rail main { padding-top: 10px; }
 html.rail body { padding-right: max(env(safe-area-inset-right), 64px); }
+
+/* Week tab, wide screens: one page per person. */
+.people-split .person { margin-top: 4px; }
+.people-split .dayhead { margin-top: 14px; }
+.split.people-split .pane .day { margin: 4px 0 10px; }
+
+/* Stats */
+.chart { width: 100%; height: auto; display: block; margin-top: 6px; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 12px; }
+.chart .inbar { fill: #fff; font-size: 12px; font-weight: 600; }
+.chart .planned { fill: none; stroke-width: 1.5; }
+.chart .planned.p0 { stroke: var(--accent); } .chart .planned.p1 { stroke: var(--swap); }
+.chart .done.p0 { fill: var(--btn); } .chart .done.p1 { fill: #b07a1a; }
+.chart .empty { fill: var(--tabs); }
+.legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.legend .sw.p0 { background: var(--btn); } .legend .sw.p1 { background: #b07a1a; }
+.legend .sw.outline { border: 1.5px solid var(--muted); }
+.scrollx { overflow-x: auto; }
+table.stats { border-collapse: collapse; font-size: 13px; width: 100%; }
+table.stats th, table.stats td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.stats th { color: var(--muted); font-weight: 600; }
+.small { font-size: 12px; }
+.toplist { margin: 4px 0 0; padding-left: 20px; }
+.toplist li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
+.toplist li span { flex: 1; }

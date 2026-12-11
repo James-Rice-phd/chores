@@ -8,7 +8,7 @@
  */
 "use strict";
 
-const VERSION = "2026-12-11.8";       // must match version.json and the ?v= in index.html
+const VERSION = "2026-12-11.9";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -151,6 +151,9 @@ function setRecord(key, item, by) {
   const apply = d => {
     d.records = d.records || {};
     if (by) d.records[item.id] = { by, at }; else delete d.records[item.id];
+    // Append-only history of every tick, switch and un-tick (feeds log/events.csv).
+    d.events = d.events || [];
+    if (!d.events.some(e => e.id === item.id && e.at === at)) d.events.push({ id: item.id, by: by || null, at });
   };
   apply(w);                       // show it at once
   render();
@@ -261,6 +264,7 @@ const ICONS = {
   today: [["rect", { x: 3, y: 5, width: 18, height: 16, rx: 2 }], ["path", { d: "M3 10h18M8 3v4M16 3v4" }], ["rect", { x: 10, y: 13, width: 4, height: 4, rx: 0.5 }]],
   week: [["rect", { x: 3, y: 5, width: 18, height: 16, rx: 2 }], ["path", { d: "M3 10h18M8 3v4M16 3v4M7 14h2M11 14h2M15 14h2M7 18h2M11 18h2" }]],
   refresh: [["path", { d: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" }]],
+  stats: [["path", { d: "M4 20h16M7 20v-6M12 20V8M17 20v-10" }]],
 };
 function icon(name) {
   const NS = "http://www.w3.org/2000/svg";
@@ -277,10 +281,10 @@ function icon(name) {
 function header() {
   const tab = (v, label, short) => el("button", {
     class: `tab${state.view === v ? " active" : ""}`, "aria-pressed": state.view === v ? "true" : "false", "aria-label": label,
-    onclick: () => { state.view = v; state.editingNote = null; if (v === "week") state.shown = defaultShownWeek(); render(); window.scrollTo(0, 0); },
+    onclick: () => { state.view = v; state.editingNote = null; if (v === "week") state.shown = defaultShownWeek(); if (v === "stats") loadStats(); render(); window.scrollTo(0, 0); },
   }, icon(v), el("span", { class: "lbl-long", text: label }), el("span", { class: "lbl-short", text: short }));
   return el("header", { class: "top" },
-    el("div", { class: "tabs" }, tab("today", WIDE.matches ? "Today + week" : "Today", "Today"), tab("week", "Week", "Week")),
+    el("div", { class: "tabs" }, tab("today", WIDE.matches ? "Today + week" : "Today", "Today"), tab("week", "Week", "Week"), tab("stats", "Stats", "Stats")),
     el("button", { class: "btn small ghost refresh", "aria-label": "Refresh", onclick: () => { checkForUpdate(); reload(true); } },
       icon("refresh"), el("span", { class: "lbl-long", text: "Refresh" }), el("span", { class: "lbl-short", text: "Refresh" })));
 }
@@ -402,6 +406,22 @@ function weekView(opts = {}) {
     order = order.filter(d => d !== opts.skipDay);
     out.push(el("p", { class: "muted lefthint", text: `${DAYS[opts.skipDay]} is on the left page.` }));
   }
+  if (opts.perPerson) {
+    // Week tab on a wide screen: one page per person, each scrolling on its own.
+    out.push(el("div", { class: "split people-split" }, w.people.map(p => {
+      const pane = el("div", { class: "pane" }, el("h2", { class: "person", text: p }));
+      for (const d of order) {
+        if (isCur && dow > 0 && d === 0) pane.append(el("div", { class: "divider", role: "separator" }, el("span", { text: "Earlier this week" })));
+        const date = addDays(parseIso(key), d);
+        const mine = w.items.filter(i => i.day === d && i.assignee === p);
+        pane.append(el("section", { class: `day${isCur && d === dow ? " today" : ""}${isCur && d < dow ? " past" : ""}` },
+          el("h3", { class: "dayhead", text: `${DAYS[d]} ${date.getDate()} ${MONTHS[date.getMonth()]}` }),
+          mine.length ? el("ul", { class: "list" }, mine.map(i => row(key, i))) : el("p", { class: "muted", text: "Nothing." })));
+      }
+      return pane;
+    })));
+    return out;
+  }
   for (const d of order) {
     if (isCur && dow > 0 && d === 0) out.push(el("div", { class: "divider", role: "separator" }, el("span", { text: "Earlier this week" })));
     const date = addDays(parseIso(key), d);
@@ -411,6 +431,128 @@ function weekView(opts = {}) {
         el("h3", { text: p }),
         el("ul", { class: "list" }, w.items.filter(i => i.day === d && i.assignee === p).map(i => row(key, i))))))));
   }
+  return out;
+}
+
+/* ------------------------------------------------------------------ stats */
+/* Read straight from the week files in the private repo (the same data as log/chore_log.csv,
+ * which the Saturday job rebuilds for Stata or Python). Last 12 weeks. Drawn as plain SVG. */
+async function loadStats() {
+  state.stats = { loading: true };
+  render();
+  try {
+    const list = (await gh(`/contents/weeks?t=${Date.now()}`, { allow404: true })) || [];
+    const keys = list.map(f => f.name).filter(n => /^\d{4}-\d{2}-\d{2}\.json$/.test(n)).map(n => n.slice(0, 10)).filter(k => k <= thisWeekKey()).sort().slice(-12);
+    await Promise.all(keys.filter(k => !state.files[weekPath(k)]).map(k => readFile(weekPath(k))));
+    state.stats = { keys };
+  } catch (e) {
+    state.stats = { error: e.message };
+  }
+  render();
+}
+
+function computeStats(keys) {
+  const todayIso = iso(today());
+  const weeks = [], undone = {}, byOther = {};
+  for (const k of keys) {
+    const w = week(k);
+    if (!w) continue;
+    const sun = parseIso(k);
+    const row = { key: k, people: {} };
+    for (const p of w.people) row.people[p] = { planned: 0, done: 0, dueItems: 0, dueDone: 0 };
+    for (const it of w.items) {
+      const r = rec(w, it), due = iso(addDays(sun, it.day)) < todayIso;
+      const a = row.people[it.assignee];
+      a.planned += it.w[it.assignee];
+      if (due) { a.dueItems++; if (r) a.dueDone++; }
+      if (r && row.people[r.by]) row.people[r.by].done += it.w[r.by];
+      if (due && !r) undone[it.name] = (undone[it.name] || 0) + 1;
+      if (r && r.by !== it.assignee) byOther[it.name] = (byOther[it.name] || 0) + 1;
+    }
+    weeks.push(row);
+  }
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+  return { weeks, undone: top(undone), byOther: top(byOther) };
+}
+
+function svgEl(tag, attrs, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  for (const c of kids) if (c) e.append(c);
+  return e;
+}
+
+/* Bars per week: for each person, planned (outline) and done (filled) minutes. */
+function plannedDoneChart(st, people) {
+  const W = 600, H = 220, padL = 40, padB = 28, padT = 10;
+  const max = Math.max(60, ...st.weeks.flatMap(r => people.map(p => Math.max(r.people[p].planned, r.people[p].done))));
+  const n = st.weeks.length, gw = (W - padL - 10) / Math.max(n, 1), bw = Math.min(28, gw / 2 - 6);
+  const y = v => padT + (H - padT - padB) * (1 - v / max);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Planned and done minutes per week" });
+  for (const t of [0, 0.5, 1]) {
+    const v = Math.round(max * t / 60) * 60;
+    svg.append(svgEl("line", { x1: padL, x2: W - 10, y1: y(v), y2: y(v), class: "grid" }),
+      svgEl("text", { x: padL - 6, y: y(v) + 4, class: "axis", "text-anchor": "end" }, document.createTextNode(`${v / 60}h`)));
+  }
+  st.weeks.forEach((r, i) => {
+    people.forEach((p, j) => {
+      const x = padL + i * gw + gw / 2 + (j === 0 ? -bw - 2 : 2);
+      const a = r.people[p];
+      svg.append(svgEl("rect", { x, y: y(a.planned), width: bw, height: Math.max(0, y(0) - y(a.planned)), class: `planned p${j}` }),
+        svgEl("rect", { x, y: y(a.done), width: bw, height: Math.max(0, y(0) - y(a.done)), class: `done p${j}` }));
+    });
+    const d = parseIso(r.key);
+    svg.append(svgEl("text", { x: padL + i * gw + gw / 2, y: H - 8, class: "axis", "text-anchor": "middle" }, document.createTextNode(`${d.getDate()} ${MONTHS[d.getMonth()]}`)));
+  });
+  return svg;
+}
+
+/* One 100% bar per week: share of the minutes actually done, by person. */
+function splitChart(st, people) {
+  const W = 600, rowH = 26, H = st.weeks.length * rowH + 6, padL = 64;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Share of done minutes per week" });
+  st.weeks.forEach((r, i) => {
+    const a = r.people[people[0]].done, b = r.people[people[1]].done, tot = a + b, yy = i * rowH + 3;
+    const d = parseIso(r.key);
+    svg.append(svgEl("text", { x: padL - 8, y: yy + 15, class: "axis", "text-anchor": "end" }, document.createTextNode(`${d.getDate()} ${MONTHS[d.getMonth()]}`)));
+    if (!tot) { svg.append(svgEl("rect", { x: padL, y: yy, width: W - padL - 10, height: 20, class: "empty" })); return; }
+    const wa = (W - padL - 10) * a / tot;
+    svg.append(svgEl("rect", { x: padL, y: yy, width: wa, height: 20, class: "done p0" }),
+      svgEl("rect", { x: padL + wa, y: yy, width: W - padL - 10 - wa, height: 20, class: "done p1" }));
+    if (wa > 40) svg.append(svgEl("text", { x: padL + 6, y: yy + 15, class: "inbar" }, document.createTextNode(`${Math.round(100 * a / tot)}%`)));
+    if (W - padL - 10 - wa > 40) svg.append(svgEl("text", { x: W - 16, y: yy + 15, class: "inbar", "text-anchor": "end" }, document.createTextNode(`${Math.round(100 * b / tot)}%`)));
+  });
+  return svg;
+}
+
+function statsView() {
+  const out = [el("h1", { text: "Stats" })];
+  const s = state.stats;
+  if (!s || s.loading) { out.push(el("p", { class: "muted", text: "Loading…" })); return out; }
+  if (s.error) { out.push(el("div", { class: "card warn" }, el("p", { text: `Could not load: ${s.error}` }))); return out; }
+  const st = computeStats(s.keys);
+  if (!st.weeks.length) { out.push(el("div", { class: "card" }, el("p", { text: "No weeks yet." }))); return out; }
+  const people = week(s.keys[s.keys.length - 1]).people;
+  const anyDone = st.weeks.some(r => people.some(p => r.people[p].done > 0));
+  const legend = el("div", { class: "legend" }, people.map((p, j) => el("span", {}, el("i", { class: `sw p${j}` }), p)),
+    el("span", {}, el("i", { class: "sw outline" }), "planned"));
+  out.push(el("div", { class: "card" }, el("h2", { text: "Planned and done, by week" }), legend, plannedDoneChart(st, people)));
+  // Table: completion rate of chores already due.
+  const tbl = el("table", { class: "stats" },
+    el("thead", {}, el("tr", {}, el("th", { text: "Week" }), people.map(p => el("th", { text: `${p} done / planned` })), people.map(p => el("th", { text: `${p} completed` })))),
+    el("tbody", {}, st.weeks.slice().reverse().map(r => el("tr", {},
+      el("td", { text: weekRange(r.key) }),
+      people.map(p => el("td", { text: `${fmtMin(r.people[p].done)} / ${fmtMin(r.people[p].planned)}` })),
+      people.map(p => el("td", { text: r.people[p].dueItems ? `${Math.round(100 * r.people[p].dueDone / r.people[p].dueItems)}% of ${r.people[p].dueItems}` : "—" }))))));
+  out.push(el("div", { class: "card scrollx" }, el("h2", { text: "Completion" }),
+    el("p", { class: "muted small", text: "Completed = chores already due that have a record, done by anyone." }), tbl));
+  out.push(el("div", { class: "card" }, el("h2", { text: "Who did the work" }), anyDone ? splitChart(st, people)
+    : el("p", { class: "muted", text: "Nothing recorded yet. This fills in as you tick chores." })));
+  const list = (title, items, empty) => el("div", { class: "card" }, el("h2", { text: title }),
+    items.length ? el("ol", { class: "toplist" }, items.map(([n, c]) => el("li", {}, el("span", { text: n }), el("strong", { text: String(c) })))) : el("p", { class: "muted", text: empty }));
+  out.push(list("Most often left unrecorded", st.undone, "None yet."));
+  out.push(list("Most often done by the other person", st.byOther, "None yet."));
+  out.push(el("p", { class: "muted small", text: "Full data for Stata or Python: log/chore_log.csv and log/events.csv in the private chores-data repository, rebuilt every Saturday night." }));
   return out;
 }
 
@@ -540,20 +682,23 @@ function render() {
     body = [el("div", { class: "split" },
       el("div", { class: "pane" }, ...todayView()),
       el("div", { class: "pane" }, ...weekView({ skipDay: leftPageDay() })))];
+  } else if (state.view === "stats") {
+    body = statsView();
   } else {
-    body = state.view === "week" ? weekView() : todayView();
+    body = state.view === "week" ? weekView({ perPerson: WIDE.matches }) : todayView();
   }
-  const keep = [...app.querySelectorAll(".split .pane")].map(e => e.scrollTop);
-  if (body[0] && body[0].classList && body[0].classList.contains("split")) {
-    body[0].firstChild.append(footer());
+  const sameLayout = state.lastLayout === `${state.view}|${WIDE.matches}`;
+  state.lastLayout = `${state.view}|${WIDE.matches}`;
+  const keep = sameLayout ? [...app.querySelectorAll(".split .pane")].map(e => e.scrollTop) : [];
+  const split = body.find(b => b && b.classList && b.classList.contains("split"));
+  if (split) {
+    split.firstChild.append(footer());
     app.replaceChildren(header(), ...body);
   } else {
     app.replaceChildren(header(), ...body, footer());
   }
   const panes = app.querySelectorAll(".split .pane");
-  if (panes.length === 2) {
-    if (keep.length === 2) { panes[0].scrollTop = keep[0]; panes[1].scrollTop = keep[1]; }
-  }
+  if (panes.length === 2 && keep.length === 2) { panes[0].scrollTop = keep[0]; panes[1].scrollTop = keep[1]; }
   sizePanes();
   buildSheet(state.view === "week" || WIDE.matches ? (state.shown || thisWeekKey()) : thisWeekKey());
 }
