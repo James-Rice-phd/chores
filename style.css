@@ -2,6 +2,19 @@
 :root {
   --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #f5f5f7; --card: #fff;
   --accent: #2f6f4f; --accent-soft: #e3f0e8; --swap: #8a5a00; --swap-soft: #fbeed5; --warn: #fff4d6;
+  --btn: #2f6f4f; --btn-fg: #fff; --tabs: #e8e8ed; --tab-on: #fff; --tick-bg: #fff; --error: #b00020;
+  color-scheme: light dark;
+}
+/* Night mode: follows the phone's Light/Dark setting automatically. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #f2f2f7; --muted: #a1a1a8; --line: #48484a; --bg: #000; --card: #1c1c1e;
+    --accent: #6fcf97; --accent-soft: #173826; --swap: #f0b450; --swap-soft: #3d2c0d; --warn: #3a3014;
+    --btn: #2f7a54; --btn-fg: #fff; --tabs: #2c2c2e; --tab-on: #48484a; --tick-bg: #1c1c1e; --error: #ff6b6b;
+  }
+  .card, .row { box-shadow: none; }
+  .tick.on { background: #2f7a54; border-color: #2f7a54; }
+  .tick.swapped { background: #b07a1a; border-color: #b07a1a; }
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
@@ -22,21 +35,25 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .card { background: var(--card); border-radius: 12px; padding: 12px 14px; margin: 10px 0; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
 .card.warn { background: var(--warn); }
 .card p { margin: 6px 0; }
-.error { color: #b00020; }
+.error { color: var(--error); }
 input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
-.btn { font: inherit; font-size: 15px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 9px 14px; cursor: pointer; }
+.btn { font: inherit; font-size: 15px; border: 0; border-radius: 8px; background: var(--btn); color: var(--btn-fg); padding: 9px 14px; cursor: pointer; }
 .btn.small { font-size: 14px; padding: 6px 12px; min-height: 44px; }
 .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
 .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
-.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: max(8px, env(safe-area-inset-top)) 0 8px; z-index: 2; }
-.tabs { display: flex; background: #e8e8ed; border-radius: 9px; padding: 2px; }
+.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: max(8px, env(safe-area-inset-top)) 0 8px; z-index: 2; box-shadow: 0 1px 0 var(--line); }
+/* Status items in a side column (iPhone Duo outer screen, inner landscape): the side inset already
+   keeps clear of them, so no top band. Set from app.js by measuring the insets. */
+html.side-status .top { padding-top: 8px; }
+.probe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 0; }
+.tabs { display: flex; background: var(--tabs); border-radius: 9px; padding: 2px; }
 .tab { font: inherit; font-size: 15px; border: 0; background: transparent; padding: 8px 18px; min-height: 36px; border-radius: 7px; cursor: pointer; color: var(--fg); }
-.tab.active { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
+.tab.active { background: var(--tab-on); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list { container-type: inline-size; container-name: list; }
 .row { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: start; background: var(--card); border-radius: 10px; padding: 10px; margin: 6px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .row.done .name { color: var(--muted); text-decoration: line-through; }
-.tick { grid-row: 1 / span 2; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
+.tick { grid-row: 1 / span 2; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: var(--tick-bg); font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
 .tick.on { background: var(--accent); border-color: var(--accent); }
 .tick.swapped { background: var(--swap); border-color: var(--swap); }
 .body { flex: 1; min-width: 0; }
@@ -61,7 +78,7 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
 }
 .progress .pbar { margin: 6px 0; }
 .plabel { display: flex; justify-content: space-between; font-size: 14px; }
-.track { height: 10px; background: #e8e8ed; border-radius: 5px; overflow: hidden; margin-top: 3px; }
+.track { height: 10px; background: var(--tabs); border-radius: 5px; overflow: hidden; margin-top: 3px; }
 .fill { height: 100%; background: var(--accent); }
 .summary p { font-size: 14px; }
 .weeknav { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; gap: 8px; }

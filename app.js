@@ -8,7 +8,7 @@
  */
 "use strict";
 
-const VERSION = "2026-12-11.4";       // must match version.json and the ?v= in index.html
+const VERSION = "2026-12-11.5";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -512,7 +512,8 @@ function render() {
   app.replaceChildren(header(), ...body, footer());
   const panes = app.querySelectorAll(".split .pane");
   if (panes.length === 2) {
-    const t = panes[1].querySelector(".day.today");
+    const days = panes[1].querySelectorAll(".day");
+    const t = panes[1].querySelector(".day.today") || (state.shown > thisWeekKey() && days.length > 1 ? days[1] : null);
     if (!state.paneAtToday && t) {  // first time open: right page starts at today
       const nav = panes[1].querySelector(".weeknav");
       panes[1].scrollTop = t.offsetTop - panes[1].offsetTop - (nav ? nav.offsetHeight : 0) - 8;
@@ -536,6 +537,17 @@ function sizePanes() {
   }
 }
 window.addEventListener("resize", sizePanes);
+
+/* Measure the safe-area insets: when the status items sit in a side column (right inset > 0),
+ * the header needs no top band. */
+function measureInsets() {
+  let probe = document.querySelector(".probe");
+  if (!probe) { probe = el("div", { class: "probe" }); document.body.append(probe); }
+  const cs = getComputedStyle(probe);
+  const side = parseFloat(cs.paddingRight) > 0;
+  document.documentElement.classList.toggle("side-status", side);
+}
+window.addEventListener("resize", () => { measureInsets(); });
 
 async function reload(showErrors) {
   const cur = thisWeekKey();
@@ -581,6 +593,7 @@ if (PRINT_DATA) {
     if (state.token && !pending) reload(false);
   });
   checkForUpdate();
+  measureInsets();
   WIDE.addEventListener("change", () => { state.paneAtToday = false; if (state.token) render(); });
   state.token = localStorage.getItem(TOKEN_KEY);
   render();
