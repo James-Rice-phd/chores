@@ -8,6 +8,7 @@
  */
 "use strict";
 
+const VERSION = "2026-12-11.4";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -263,7 +264,7 @@ function header() {
   });
   return el("header", { class: "top" },
     el("div", { class: "tabs" }, tab("today", WIDE.matches ? "Today + week" : "Today"), tab("week", "Week")),
-    el("button", { class: "btn small ghost", onclick: () => reload(true), text: "Refresh" }));
+    el("button", { class: "btn small ghost", onclick: () => { checkForUpdate(); reload(true); }, text: "Refresh" }));
 }
 
 function missingWeekBox(key) {
@@ -485,6 +486,7 @@ function setupView() {
 
 function footer() {
   return el("footer", { class: "foot" },
+    el("div", { class: "muted ver", text: `Version ${VERSION}` }),
     el("button", {
       class: "linkish", text: "Forget token on this device",
       onclick: () => { localStorage.removeItem(TOKEN_KEY); state.token = null; state.files = {}; render(); },
@@ -556,12 +558,29 @@ async function reload(showErrors) {
   }
 }
 
+/* New versions reach the home-screen app: GitHub Pages lets browsers cache files for 10 minutes and
+ * a home-screen app has no reload control. On every open, return to the app and Refresh, ask for
+ * version.json uncached; if it differs, reload from a new URL so every file is fetched fresh. */
+async function checkForUpdate() {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
+    const v = (await r.json()).v;
+    const tried = new URLSearchParams(location.search).get("v") === v;  // never loop
+    if (v && v !== VERSION && !pending && !tried) location.replace(`${location.pathname}?v=${encodeURIComponent(v)}`);
+  } catch (_) { /* offline: keep running this version */ }
+}
+
 const PRINT_DATA = printModeData();
 if (PRINT_DATA) {
   startPrintMode(PRINT_DATA);
 } else {
   window.addEventListener("beforeprint", () => { if (state.token) buildSheet(state.view === "week" ? (state.shown || thisWeekKey()) : thisWeekKey()); });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.token && !pending) reload(false); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    checkForUpdate();
+    if (state.token && !pending) reload(false);
+  });
+  checkForUpdate();
   WIDE.addEventListener("change", () => { state.paneAtToday = false; if (state.token) render(); });
   state.token = localStorage.getItem(TOKEN_KEY);
   render();

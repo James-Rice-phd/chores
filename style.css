@@ -79,6 +79,7 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
   .people { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }
 }
 .foot { margin-top: 30px; text-align: center; }
+.ver { font-size: 12px; margin-bottom: 6px; }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; z-index: 5; }
 #toast[hidden] { display: none; }
 /* Unfolded: Today | Week as two pages, gutter over the fold. Inside a pane, one column. */
