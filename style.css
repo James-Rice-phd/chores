@@ -25,17 +25,18 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .error { color: #b00020; }
 input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
 .btn { font: inherit; font-size: 15px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 9px 14px; cursor: pointer; }
-.btn.small { font-size: 14px; padding: 7px 10px; min-height: 36px; }
+.btn.small { font-size: 14px; padding: 6px 12px; min-height: 44px; }
 .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
 .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
-.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: calc(8px + env(safe-area-inset-top)) 0 8px; z-index: 2; }
+.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: max(8px, env(safe-area-inset-top)) 0 8px; z-index: 2; }
 .tabs { display: flex; background: #e8e8ed; border-radius: 9px; padding: 2px; }
 .tab { font: inherit; font-size: 15px; border: 0; background: transparent; padding: 8px 18px; min-height: 36px; border-radius: 7px; cursor: pointer; color: var(--fg); }
 .tab.active { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
 .list { list-style: none; margin: 0; padding: 0; }
-.row { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border-radius: 10px; padding: 10px; margin: 6px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.list { container-type: inline-size; container-name: list; }
+.row { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: start; background: var(--card); border-radius: 10px; padding: 10px; margin: 6px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .row.done .name { color: var(--muted); text-decoration: line-through; }
-.tick { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
+.tick { grid-row: 1 / span 2; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
 .tick.on { background: var(--accent); border-color: var(--accent); }
 .tick.swapped { background: var(--swap); border-color: var(--swap); }
 .body { flex: 1; min-width: 0; }
@@ -50,7 +51,14 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
 .note-date { font-variant-numeric: tabular-nums; }
 .note-edit textarea { width: 100%; font: inherit; font-size: 16px; margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .note-btns { display: flex; gap: 6px; margin-top: 4px; }
-.actions { display: flex; flex-direction: column; gap: 4px; align-items: stretch; flex: none; }
+.actions { grid-column: 2; display: flex; flex-direction: row; gap: 6px; }
+.note-edit { grid-column: 1 / -1; }
+/* Wide enough column: buttons sit to the right of the name, one row per chore. */
+@container list (min-width: 440px) {
+  .row { grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; }
+  .tick { grid-row: 1; }
+  .actions { grid-column: 3; grid-row: 1; }
+}
 .progress .pbar { margin: 6px 0; }
 .plabel { display: flex; justify-content: space-between; font-size: 14px; }
 .track { height: 10px; background: #e8e8ed; border-radius: 5px; overflow: hidden; margin-top: 3px; }
@@ -64,9 +72,9 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
 /* iPhone Duo (WebKit, Safari 27.1): outer display 382 px wide portrait, 594 x ~380 landscape;
    inner display 669 px portrait, 951 px landscape, 385 px per window side by side. Layout keys off
    width and height only, never orientation, so it reflows by itself when the phone opens or closes.
-   Single column up to 759 px (outer display, inner portrait); two columns from 760 px. */
-/* Wide screens (inner display in landscape, iPad, Mac): people side by side. */
-@media (min-width: 760px) {
+   One column below 640 px (outer display, side-by-side windows); two from 640 px (inner display). */
+/* Inner display (either way up), iPad, Mac: the two people side by side. */
+@media (min-width: 640px) {
   .cols { grid-template-columns: 1fr 1fr; }
   .people { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }
 }
@@ -75,11 +83,10 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
 #toast[hidden] { display: none; }
 /* Unfolded: Today | Week as two pages, gutter over the fold. Inside a pane, one column. */
 .split { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-items: start; }
-.split .pane { min-width: 0; height: calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+.split .pane { min-width: 0; height: 80vh; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .split .pane .weeknav { position: sticky; top: 0; background: var(--bg); z-index: 1; margin-top: 0; padding: 6px 0; }
 .split .people, .split .cols { display: block; }
-.split .row { padding: 8px; gap: 8px; }
-.split .btn.small { font-size: 13px; padding: 6px 8px; }
+.split .row { padding: 8px; column-gap: 8px; }
 .split .pane > h1 { font-size: 22px; }
 @media (min-width: 640px) { main { max-width: 1000px; } }
 /* Short screens (outer display in landscape, about 370-400 px tall): header scrolls away. */

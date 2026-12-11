@@ -249,9 +249,9 @@ function row(key, item, opts = {}) {
     el("div", { class: "body" },
       el("div", { class: "name", text: item.name }),
       meta.length ? el("div", { class: "meta" }, meta) : null,
-      noteLine(item.chore),
-      state.editingNote === item.chore ? noteEditor(item.chore) : null),
-    el("div", { class: "actions" }, sw, noteBtn));
+      noteLine(item.chore)),
+    el("div", { class: "actions" }, sw, noteBtn),
+    state.editingNote === item.chore ? noteEditor(item.chore) : null);
 }
 
 /* ------------------------------------------------------------------ views */
@@ -273,6 +273,21 @@ function missingWeekBox(key) {
     week(next) ? el("p", { text: "Next week's plan is ready: open the Week view to see or print it." })
       : el("p", {}, "The Saturday job may have failed (GitHub emails you when it does). You can run it by hand: ",
         el("a", { href: ACTIONS_URL, target: "_blank", rel: "noopener", text: "Actions → weekly-plan → Run workflow" }), "."));
+}
+
+/* Before the very first planned week starts: say when it starts, the planned share of the work,
+ * and Sunday's chores, instead of a "missing" notice. */
+function firstWeekPreview(next) {
+  const nw = week(next), sun = parseIso(next);
+  const out = [el("div", { class: "card" },
+    el("p", {}, el("strong", { text: `Your first week starts Sunday ${sun.getDate()} ${MONTHS[sun.getMonth()]}.` })),
+    el("p", { text: `Planned: ${nw.people.map(p => `${p} ${fmtMin(nw.planned[p] || 0)}`).join(", ")}.` }),
+    el("p", { class: "muted", text: "Print the sheet from the Week view." }))];
+  out.push(el("h2", { text: `Sunday ${sun.getDate()} ${MONTHS[sun.getMonth()]}` }));
+  out.push(el("div", { class: "people" }, nw.people.map(p => el("div", {},
+    el("h3", { text: p }),
+    el("ul", { class: "list" }, nw.items.filter(i => i.day === 0 && i.assignee === p).map(i => row(next, i)))))));
+  return out;
 }
 
 function progress(key) {
@@ -310,7 +325,11 @@ function sundaySummary(key) {
 function todayView() {
   const key = thisWeekKey(), w = week(key), dow = today().getDay();
   const out = [el("h1", {}, `${DAYS[dow]} `, el("span", { class: "muted", text: `${today().getDate()} ${MONTHS[today().getMonth()]}` }))];
-  if (!w) { out.push(missingWeekBox(key)); return out; }
+  if (!w) {
+    const next = weekKeyOffset(key, 1), nw = week(next), started = week(weekKeyOffset(key, -1));
+    if (nw && !started) { out.push(...firstWeekPreview(next)); return out; }
+    out.push(missingWeekBox(key)); return out;
+  }
   if (dow === 0) out.push(sundaySummary(key));
   out.push(progress(key));
   const carry = w.items.filter(i => i.day < dow && (!rec(w, i) || state.keepShown.has(i.id)));
@@ -480,7 +499,7 @@ function render() {
   if (state.view === "today" && WIDE.matches) {
     // Unfolded (iPhone Duo inner display, iPad, Mac): an open book, Today on the left page and
     // the week on the right page, with a gutter over the fold.
-    if (!state.shown) state.shown = defaultShownWeek();
+    if (!state.shown || !week(state.shown)) state.shown = defaultShownWeek();
     body = [el("div", { class: "split" },
       el("div", { class: "pane" }, ...todayView()),
       el("div", { class: "pane" }, ...weekView()))];
@@ -498,12 +517,23 @@ function render() {
       state.paneAtToday = true;
     } else if (keep.length === 2) { panes[0].scrollTop = keep[0]; panes[1].scrollTop = keep[1]; }
   }
+  sizePanes();
   buildSheet(state.view === "week" || WIDE.matches ? (state.shown || thisWeekKey()) : thisWeekKey());
 }
 
 /* Width-based, never orientation-based (Apple's guidance for iPhone Duo): re-render when the
  * phone is opened or closed and the layout crosses the breakpoint. */
 const WIDE = window.matchMedia("(min-width: 640px)");
+
+/* Each page of the open book scrolls on its own and ends exactly at the bottom of the screen,
+ * whatever the real header and safe-area heights are on the device. */
+function sizePanes() {
+  for (const p of document.querySelectorAll(".split .pane")) {
+    const top = p.getBoundingClientRect().top + window.scrollY;
+    p.style.height = `${Math.max(240, window.innerHeight - top)}px`;
+  }
+}
+window.addEventListener("resize", sizePanes);
 
 async function reload(showErrors) {
   const cur = thisWeekKey();
