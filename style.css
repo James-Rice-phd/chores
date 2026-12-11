@@ -4,12 +4,15 @@
   --accent: #2f6f4f; --accent-soft: #e3f0e8; --swap: #8a5a00; --swap-soft: #fbeed5; --warn: #fff4d6;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 body {
   margin: 0; background: var(--bg); color: var(--fg);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow-x: hidden;
 }
+body.printmode { overflow-x: auto; }
+button { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 main { max-width: 900px; margin: 0 auto; padding: 8px 14px 40px; }
 h1 { font-size: 26px; margin: 10px 0 12px; }
 h2 { font-size: 17px; margin: 18px 0 6px; }
@@ -22,17 +25,17 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 .error { color: #b00020; }
 input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
 .btn { font: inherit; font-size: 15px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 9px 14px; cursor: pointer; }
-.btn.small { font-size: 13px; padding: 6px 9px; }
+.btn.small { font-size: 14px; padding: 7px 10px; min-height: 36px; }
 .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
 .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
-.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 2; }
+.top { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--bg); padding: calc(8px + env(safe-area-inset-top)) 0 8px; z-index: 2; }
 .tabs { display: flex; background: #e8e8ed; border-radius: 9px; padding: 2px; }
-.tab { font: inherit; font-size: 15px; border: 0; background: transparent; padding: 6px 16px; border-radius: 7px; cursor: pointer; color: var(--fg); }
+.tab { font: inherit; font-size: 15px; border: 0; background: transparent; padding: 8px 18px; min-height: 36px; border-radius: 7px; cursor: pointer; color: var(--fg); }
 .tab.active { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
 .list { list-style: none; margin: 0; padding: 0; }
 .row { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border-radius: 10px; padding: 10px; margin: 6px 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .row.done .name { color: var(--muted); text-decoration: line-through; }
-.tick { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
+.tick { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--line); background: #fff; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer; }
 .tick.on { background: var(--accent); border-color: var(--accent); }
 .tick.swapped { background: var(--swap); border-color: var(--swap); }
 .body { flex: 1; min-width: 0; }
@@ -42,7 +45,8 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
 .who { color: var(--muted); }
 .status { color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 6px; }
 .status.swapped { color: var(--swap); background: var(--swap-soft); }
-.note { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .note-date { font-variant-numeric: tabular-nums; }
 .note-edit textarea { width: 100%; font: inherit; font-size: 16px; margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .note-btns { display: flex; gap: 6px; margin-top: 4px; }
@@ -57,11 +61,62 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
 .day { margin: 10px 0 16px; }
 .day.today h2::after { content: " · today"; color: var(--accent); font-weight: 600; }
 .cols { display: grid; grid-template-columns: 1fr; gap: 4px 14px; }
-@media (min-width: 640px) { .cols { grid-template-columns: 1fr 1fr; } }
+/* iPhone Duo (WebKit, Safari 27.1): outer display 382 px wide portrait, 594 x ~380 landscape;
+   inner display 669 px portrait, 951 px landscape, 385 px per window side by side. Layout keys off
+   width and height only, never orientation, so it reflows by itself when the phone opens or closes.
+   Single column up to 759 px (outer display, inner portrait); two columns from 760 px. */
+/* Wide screens (inner display in landscape, iPad, Mac): people side by side. */
+@media (min-width: 760px) {
+  .cols { grid-template-columns: 1fr 1fr; }
+  .people { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; align-items: start; }
+}
 .foot { margin-top: 30px; text-align: center; }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: #1d1d1f; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; z-index: 5; }
 #toast[hidden] { display: none; }
+/* Unfolded: Today | Week as two pages, gutter over the fold. Inside a pane, one column. */
+.split { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-items: start; }
+.split .pane { min-width: 0; height: calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; }
+.split .pane .weeknav { position: sticky; top: 0; background: var(--bg); z-index: 1; margin-top: 0; padding: 6px 0; }
+.split .people, .split .cols { display: block; }
+.split .row { padding: 8px; gap: 8px; }
+.split .btn.small { font-size: 13px; padding: 6px 8px; }
+.split .pane > h1 { font-size: 22px; }
+@media (min-width: 640px) { main { max-width: 1000px; } }
+/* Short screens (outer display in landscape, about 370-400 px tall): header scrolls away. */
+@media (max-height: 450px) {
+  .top { position: static; }
+  h1 { font-size: 22px; margin: 4px 0 8px; }
+}
+/* Inner display half-folded (book pose; Viewport Segments API, Safari feature flag): one person
+   per half, kept clear of the fold. Ignored where the API is off. */
+@media (horizontal-viewport-segments: 2) {
+  .split { grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
+  .split .pane { padding: 0 14px; }
+  .people, .cols { display: grid; grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+    column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)); }
+  main { max-width: none; padding-left: 0; padding-right: 0; }
+  .people > div, .cols > div { padding: 0 14px; }
+}
 #sheet { display: none; }
+body.printmode main { max-width: none; }
+body.printmode #sheet { display: block; width: 10.3in; margin: 0 auto; background: #fff; color: #000; font-family: Helvetica, Arial, sans-serif; padding: 0.2in; }
+.printhead { display: flex; gap: 12px; align-items: center; margin: 10px 0; }
+#sheet h1 { font-size: 14pt; margin: 0 0 0.06in; }
+.grids { display: flex; gap: 0.2in; align-items: flex-start; }
+.grid { width: 5.05in; border-collapse: collapse; table-layout: fixed; }
+.grid th, .grid td { border: 0.75pt solid #000; padding: 1pt 3pt; vertical-align: middle; }
+.grid th { font-size: 8pt; font-weight: 600; text-align: center; line-height: 1.15; }
+.grid th.who { width: 2.6in; font-size: 12pt; text-align: left; }
+.grid td.cname { font-size: 8pt; line-height: 1.12; }
+.pnote { font-size: 6pt; line-height: 1.1; font-style: italic; overflow-wrap: anywhere; }
+.grid td.cell { text-align: center; }
+.box { display: inline-block; width: 10pt; height: 10pt; border: 1pt solid #000; vertical-align: middle; }
+.grid tr { page-break-inside: avoid; break-inside: avoid; }
+.notesbox { margin-top: 0.08in; border: 0.75pt solid #000; padding: 3pt 6pt 6pt; }
+.nlabel { font-size: 9pt; font-weight: 600; }
+.rule { border-bottom: 0.5pt solid #000; height: 0.22in; }
+
 
 /* Print: only the one-page paper sheet. US Letter landscape, black and white. */
 @page { size: letter landscape; margin: 0.35in; }
@@ -69,19 +124,5 @@ input[type=password] { width: 100%; font-size: 16px; padding: 10px; border: 1px 
   html, body { background: #fff !important; padding: 0 !important; }
   body { color: #000; font-family: Helvetica, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   main, #toast { display: none !important; }
-  #sheet { display: block; width: 10.3in; max-height: 7.8in; overflow: hidden; }
-  #sheet h1 { font-size: 14pt; margin: 0 0 0.06in; }
-  .grids { display: flex; gap: 0.2in; align-items: flex-start; }
-  .grid { width: 5.05in; border-collapse: collapse; table-layout: fixed; }
-  .grid th, .grid td { border: 0.75pt solid #000; padding: 1pt 3pt; vertical-align: middle; }
-  .grid th { font-size: 8pt; font-weight: 600; text-align: center; line-height: 1.15; }
-  .grid th.who { width: 2.6in; font-size: 12pt; text-align: left; }
-  .grid td.cname { font-size: 8pt; line-height: 1.12; }
-  .pnote { font-size: 6pt; line-height: 1.1; font-style: italic; overflow-wrap: anywhere; }
-  .grid td.cell { text-align: center; }
-  .box { display: inline-block; width: 10pt; height: 10pt; border: 1pt solid #000; vertical-align: middle; }
-  .grid tr { page-break-inside: avoid; break-inside: avoid; }
-  .notesbox { margin-top: 0.08in; border: 0.75pt solid #000; padding: 3pt 6pt 6pt; }
-  .nlabel { font-size: 9pt; font-weight: 600; }
-  .rule { border-bottom: 0.5pt solid #000; height: 0.22in; }
+  #sheet { display: block !important; width: 10.3in !important; max-height: 7.8in; overflow: hidden; padding: 0 !important; margin: 0 !important; }
 }

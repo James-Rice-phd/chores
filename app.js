@@ -262,7 +262,7 @@ function header() {
     text: label,
   });
   return el("header", { class: "top" },
-    el("div", { class: "tabs" }, tab("today", "Today"), tab("week", "Week")),
+    el("div", { class: "tabs" }, tab("today", WIDE.matches ? "Today + week" : "Today"), tab("week", "Week")),
     el("button", { class: "btn small ghost", onclick: () => reload(true), text: "Refresh" }));
 }
 
@@ -318,11 +318,11 @@ function todayView() {
     out.push(el("h2", { text: "Carry over" }));
     out.push(el("ul", { class: "list" }, carry.map(i => row(key, i, { carry: true, showWho: true }))));
   }
-  for (const p of w.people) {
+  out.push(el("div", { class: "people" }, w.people.map(p => {
     const mine = w.items.filter(i => i.day === dow && i.assignee === p);
-    out.push(el("h2", { text: p }));
-    out.push(mine.length ? el("ul", { class: "list" }, mine.map(i => row(key, i))) : el("p", { class: "muted", text: "Nothing today." }));
-  }
+    return el("div", {}, el("h2", { text: p }),
+      mine.length ? el("ul", { class: "list" }, mine.map(i => row(key, i))) : el("p", { class: "muted", text: "Nothing today." }));
+  })));
   return out;
 }
 
@@ -345,7 +345,7 @@ function weekView() {
   const out = [nav];
   if (!w) { out.push(missingWeekBox(key)); return out; }
   out.push(el("div", { class: "printbar" },
-    el("button", { class: "btn", onclick: () => { buildSheet(key); window.print(); }, text: "Print this week" }),
+    el("button", { class: "btn", onclick: () => printWeek(key), text: "Print this week" }),
     key === nextKey ? el("span", { class: "muted", text: "Starts Sunday." }) : null));
   const isCur = key === cur, dow = today().getDay();
   for (let d = 0; d < 7; d++) {
@@ -360,34 +360,77 @@ function weekView() {
 }
 
 /* ------------------------------------------------------------------ print sheet */
-function buildSheet(key) {
-  const w = week(key), sheet = document.getElementById("sheet"), n = notes();
+/* The sheet is built from a small plain object, so it can also be handed to Safari in the URL
+ * fragment (never sent to any server) when the home-screen app cannot print by itself. */
+function sheetData(key) {
+  const w = week(key), n = notes();
+  if (!w) return null;
+  return {
+    k: key,
+    p: w.people.map(p => {
+      const mine = w.items.filter(i => i.assignee === p);
+      const order = [];
+      for (const it of mine) if (!order.includes(it.chore)) order.push(it.chore);
+      const first = Object.fromEntries(mine.map(i => [i.chore, i]));
+      const firstDay = c => Math.min(...mine.filter(i => i.chore === c).map(i => i.day));
+      order.sort((x, y) => (first[x].kind === "daily" ? 0 : 1) - (first[y].kind === "daily" ? 0 : 1)
+        || (first[x].kind === "daily" ? 0 : firstDay(x) - firstDay(y)));
+      return { n: p, r: order.map(c => [first[c].name, mine.filter(i => i.chore === c).map(i => i.day), n[c] ? n[c].text.slice(0, 80) : ""]) };
+    }),
+  };
+}
+
+function renderSheet(data) {
+  const sheet = document.getElementById("sheet");
   sheet.replaceChildren();
-  if (!w) return;
-  const sun = parseIso(key);
-  sheet.append(el("h1", { text: `Chores · ${weekRange(key, true)}` }));
+  if (!data) return;
+  const sun = parseIso(data.k);
+  sheet.append(el("h1", { text: `Chores · ${weekRange(data.k, true)}` }));
   const grids = el("div", { class: "grids" });
-  for (const p of w.people) {
-    const mine = w.items.filter(i => i.assignee === p);
-    const order = [];
-    for (const it of mine) if (!order.includes(it.chore)) order.push(it.chore);
-    const first = Object.fromEntries(mine.map(i => [i.chore, i])); // any instance, for name and kind
-    order.sort((x, y) => (first[x].kind === "daily" ? 0 : 1) - (first[y].kind === "daily" ? 0 : 1)
-      || (first[x].kind === "daily" ? 0 : Math.min(...mine.filter(i => i.chore === x).map(i => i.day)) - Math.min(...mine.filter(i => i.chore === y).map(i => i.day))));
-    const thead = el("tr", {}, el("th", { class: "who", text: p }),
+  for (const person of data.p) {
+    const thead = el("tr", {}, el("th", { class: "who", text: person.n }),
       DAY3.map((d, k) => el("th", { class: "dcol" }, d, el("br"), String(addDays(sun, k).getDate()))));
-    const rows = order.map(cid => {
-      const days = new Set(mine.filter(i => i.chore === cid).map(i => i.day));
-      const note = n[cid] ? n[cid].text.slice(0, 80) : null;
-      return el("tr", {},
-        el("td", { class: "cname" }, el("div", { text: first[cid].name }), note ? el("div", { class: "pnote", text: note }) : null),
-        [0, 1, 2, 3, 4, 5, 6].map(d => el("td", { class: "cell" }, days.has(d) ? el("span", { class: "box" }) : null)));
-    });
+    const rows = person.r.map(([name, days, note]) => el("tr", {},
+      el("td", { class: "cname" }, el("div", { text: name }), note ? el("div", { class: "pnote", text: note }) : null),
+      [0, 1, 2, 3, 4, 5, 6].map(d => el("td", { class: "cell" }, days.includes(d) ? el("span", { class: "box" }) : null))));
     grids.append(el("table", { class: "grid" }, el("thead", {}, thead), el("tbody", {}, rows)));
   }
   sheet.append(grids);
   sheet.append(el("div", { class: "notesbox" }, el("div", { class: "nlabel", text: "Notes" }),
     [1, 2, 3, 4].map(() => el("div", { class: "rule" }))));
+}
+
+function buildSheet(key) { renderSheet(sheetData(key)); }
+
+function isStandalone() {
+  return window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+}
+
+/* iOS home-screen apps ignore window.print(). There, open the sheet in Safari instead, carrying
+ * its contents in the #fragment (stays on the phone; no token needed there). */
+function printWeek(key) {
+  buildSheet(key);
+  if (!isStandalone()) { window.print(); return; }
+  const url = `${location.origin}${location.pathname}#print=${encodeURIComponent(utf8ToB64(JSON.stringify(sheetData(key))))}`;
+  const a = el("a", { href: url, target: "_blank", rel: "noopener" });
+  document.body.append(a); a.click(); a.remove();
+}
+
+/* Print-only page: index.html#print=... shows just the sheet and opens the print dialog. */
+function printModeData() {
+  const m = location.hash.match(/^#print=(.+)$/);
+  if (!m) return null;
+  try { return JSON.parse(b64ToUtf8(decodeURIComponent(m[1]))); } catch (_) { return null; }
+}
+
+function startPrintMode(data) {
+  document.body.classList.add("printmode");
+  renderSheet(data);
+  const app = document.getElementById("app");
+  app.replaceChildren(el("div", { class: "printhead" },
+    el("button", { class: "btn", onclick: () => window.print(), text: "Print" }),
+    el("span", { class: "muted", text: "If nothing opens, use Share → Print. Choose landscape." })));
+  setTimeout(() => window.print(), 400);
 }
 
 /* ------------------------------------------------------------------ token set-up */
@@ -433,10 +476,34 @@ function footer() {
 function render() {
   const app = document.getElementById("app");
   if (!state.token) { app.replaceChildren(...setupView()); return; }
-  const body = state.view === "week" ? weekView() : todayView();
+  let body;
+  if (state.view === "today" && WIDE.matches) {
+    // Unfolded (iPhone Duo inner display, iPad, Mac): an open book, Today on the left page and
+    // the week on the right page, with a gutter over the fold.
+    if (!state.shown) state.shown = defaultShownWeek();
+    body = [el("div", { class: "split" },
+      el("div", { class: "pane" }, ...todayView()),
+      el("div", { class: "pane" }, ...weekView()))];
+  } else {
+    body = state.view === "week" ? weekView() : todayView();
+  }
+  const keep = [...app.querySelectorAll(".split .pane")].map(e => e.scrollTop);
   app.replaceChildren(header(), ...body, footer());
-  buildSheet(state.view === "week" ? (state.shown || thisWeekKey()) : thisWeekKey());
+  const panes = app.querySelectorAll(".split .pane");
+  if (panes.length === 2) {
+    const t = panes[1].querySelector(".day.today");
+    if (!state.paneAtToday && t) {  // first time open: right page starts at today
+      const nav = panes[1].querySelector(".weeknav");
+      panes[1].scrollTop = t.offsetTop - panes[1].offsetTop - (nav ? nav.offsetHeight : 0) - 8;
+      state.paneAtToday = true;
+    } else if (keep.length === 2) { panes[0].scrollTop = keep[0]; panes[1].scrollTop = keep[1]; }
+  }
+  buildSheet(state.view === "week" || WIDE.matches ? (state.shown || thisWeekKey()) : thisWeekKey());
 }
+
+/* Width-based, never orientation-based (Apple's guidance for iPhone Duo): re-render when the
+ * phone is opened or closed and the layout crosses the breakpoint. */
+const WIDE = window.matchMedia("(min-width: 640px)");
 
 async function reload(showErrors) {
   const cur = thisWeekKey();
@@ -459,9 +526,14 @@ async function reload(showErrors) {
   }
 }
 
-window.addEventListener("beforeprint", () => buildSheet(state.view === "week" ? (state.shown || thisWeekKey()) : thisWeekKey()));
-document.addEventListener("visibilitychange", () => { if (!document.hidden && state.token && !pending) reload(false); });
-
-state.token = localStorage.getItem(TOKEN_KEY);
-render();
-if (state.token) reload(true);
+const PRINT_DATA = printModeData();
+if (PRINT_DATA) {
+  startPrintMode(PRINT_DATA);
+} else {
+  window.addEventListener("beforeprint", () => { if (state.token) buildSheet(state.view === "week" ? (state.shown || thisWeekKey()) : thisWeekKey()); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.token && !pending) reload(false); });
+  WIDE.addEventListener("change", () => { state.paneAtToday = false; if (state.token) render(); });
+  state.token = localStorage.getItem(TOKEN_KEY);
+  render();
+  if (state.token) reload(true);
+}
