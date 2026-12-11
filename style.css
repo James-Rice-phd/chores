@@ -156,3 +156,28 @@ body.printmode #sheet { display: block; width: 10.3in; margin: 0 auto; backgroun
   #sheet { display: block !important; width: 10.3in !important; max-height: 7.8in; overflow: hidden; padding: 0 !important; margin: 0 !important; }
 }
 main:has(> .split) { padding-bottom: 0; }
+
+/* Icons and short labels exist for the side rail only. */
+.ico { display: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lbl-short { display: none; }
+
+/* Side rail (iPhone Duo outer screen, inner screen sideways): the app's tabs and Refresh sit in the
+   trailing control column below the system status items, as native Duo apps place their tab bars.
+   Width = the system's own right inset (falls back to 64px for tests). */
+html.rail .top {
+  position: fixed; z-index: 3; right: 0; left: auto;
+  top: max(env(safe-area-inset-top), 112px); bottom: env(safe-area-inset-bottom);
+  width: var(--rail-w, max(env(safe-area-inset-right), 64px));
+  flex-direction: column; justify-content: flex-start; align-items: center; gap: 14px;
+  padding: 0; box-shadow: none; background: transparent;
+}
+html.rail .tabs { flex-direction: column; gap: 6px; background: transparent; padding: 0; }
+html.rail .tab, html.rail .refresh { display: flex; flex-direction: column; align-items: center; gap: 2px;
+  width: 56px; min-height: 52px; padding: 6px 2px; border-radius: 12px; font-size: 11px; border: 0; background: transparent; color: var(--muted); box-shadow: none; }
+html.rail .tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+html.rail .refresh { color: var(--accent); }
+html.rail .ico { display: block; }
+html.rail .lbl-long { display: none; }
+html.rail .lbl-short { display: block; }
+html.rail main { padding-top: 10px; }
+html.rail body { padding-right: max(env(safe-area-inset-right), 64px); }

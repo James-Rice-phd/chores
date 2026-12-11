@@ -8,7 +8,7 @@
  */
 "use strict";
 
-const VERSION = "2026-12-11.7";       // must match version.json and the ?v= in index.html
+const VERSION = "2026-12-11.8";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -256,15 +256,33 @@ function row(key, item, opts = {}) {
 }
 
 /* ------------------------------------------------------------------ views */
+/* Small line icons (shown only in the side rail). Built with DOM calls; no inline markup. */
+const ICONS = {
+  today: [["rect", { x: 3, y: 5, width: 18, height: 16, rx: 2 }], ["path", { d: "M3 10h18M8 3v4M16 3v4" }], ["rect", { x: 10, y: 13, width: 4, height: 4, rx: 0.5 }]],
+  week: [["rect", { x: 3, y: 5, width: 18, height: 16, rx: 2 }], ["path", { d: "M3 10h18M8 3v4M16 3v4M7 14h2M11 14h2M15 14h2M7 18h2M11 18h2" }]],
+  refresh: [["path", { d: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" }]],
+};
+function icon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "ico");
+  for (const [tag, attrs] of ICONS[name]) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    svg.append(e);
+  }
+  return svg;
+}
+
 function header() {
-  const tab = (v, label) => el("button", {
-    class: `tab${state.view === v ? " active" : ""}`, "aria-pressed": state.view === v ? "true" : "false",
+  const tab = (v, label, short) => el("button", {
+    class: `tab${state.view === v ? " active" : ""}`, "aria-pressed": state.view === v ? "true" : "false", "aria-label": label,
     onclick: () => { state.view = v; state.editingNote = null; if (v === "week") state.shown = defaultShownWeek(); render(); window.scrollTo(0, 0); },
-    text: label,
-  });
+  }, icon(v), el("span", { class: "lbl-long", text: label }), el("span", { class: "lbl-short", text: short }));
   return el("header", { class: "top" },
-    el("div", { class: "tabs" }, tab("today", WIDE.matches ? "Today + week" : "Today"), tab("week", "Week")),
-    el("button", { class: "btn small ghost", onclick: () => { checkForUpdate(); reload(true); }, text: "Refresh" }));
+    el("div", { class: "tabs" }, tab("today", WIDE.matches ? "Today + week" : "Today", "Today"), tab("week", "Week", "Week")),
+    el("button", { class: "btn small ghost refresh", "aria-label": "Refresh", onclick: () => { checkForUpdate(); reload(true); } },
+      icon("refresh"), el("span", { class: "lbl-long", text: "Refresh" }), el("span", { class: "lbl-short", text: "Refresh" })));
 }
 
 function missingWeekBox(key) {
@@ -560,8 +578,16 @@ function measureInsets() {
   let probe = document.querySelector(".probe");
   if (!probe) { probe = el("div", { class: "probe" }); document.body.append(probe); }
   const cs = getComputedStyle(probe);
-  const side = parseFloat(cs.paddingRight) > 0;
-  document.documentElement.classList.toggle("side-status", side);
+  const right = parseFloat(cs.paddingRight) || 0;
+  document.documentElement.classList.toggle("side-status", right > 0);
+  // iPhone Duo style: when the system keeps a control column on the trailing edge (outer screen,
+  // inner screen sideways), the app's own tabs and Refresh go into that column below the status
+  // items, like native Duo apps' tab bars, so the page gets its full height for chores.
+  document.documentElement.classList.toggle("rail", right >= 56);
+}
+function forceRail(on) {  // for tests on desktop browsers, which have no safe-area insets
+  document.documentElement.classList.toggle("side-status", on);
+  document.documentElement.classList.toggle("rail", on);
 }
 window.addEventListener("resize", () => { measureInsets(); });
 
