@@ -8,7 +8,7 @@
  */
 "use strict";
 
-const VERSION = "2026-12-11.9";       // must match version.json and the ?v= in index.html
+const VERSION = "2026-12-11.10";       // must match version.json and the ?v= in index.html
 const OWNER = "James-Rice-phd";
 const DATA_REPO = "chores-data";
 const API = `https://api.github.com/repos/${OWNER}/${DATA_REPO}`;
@@ -605,12 +605,114 @@ function isStandalone() {
 
 /* iOS home-screen apps ignore window.print(). There, open the sheet in Safari instead, carrying
  * its contents in the #fragment (stays on the phone; no token needed there). */
+/* ---- PDF of the sheet, drawn on a canvas, for the home-screen app (where window.print() is
+ * ignored and there is no browser toolbar). The PDF goes to the iOS share sheet, which offers
+ * Print. Built synchronously so the share call stays inside the tap. No libraries. */
+const PDF_W = 792, PDF_H = 612;            // US Letter landscape, points
+const PX = 2.5;                            // canvas pixels per point (180 dpi)
+
+function drawSheet(data) {
+  const cv = document.createElement("canvas");
+  cv.width = PDF_W * PX; cv.height = PDF_H * PX;
+  const g = cv.getContext("2d");
+  g.scale(PX, PX);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, PDF_W, PDF_H);
+  g.fillStyle = "#000"; g.strokeStyle = "#000"; g.textBaseline = "alphabetic";
+  const M = 25, font = (sz, w = "") => `${w} ${sz}px Helvetica, Arial, sans-serif`.trim();
+  const wrap = (text, width, sz, w) => {
+    g.font = font(sz, w);
+    const words = String(text).split(/\s+/), lines = [];
+    let line = "";
+    for (const wd of words) {
+      const t = line ? `${line} ${wd}` : wd;
+      if (g.measureText(t).width > width && line) { lines.push(line); line = wd; } else line = t;
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  g.font = font(15, "bold");
+  g.fillText(`Chores · ${weekRange(data.k, true)}`, M, M + 12);
+  const sun = parseIso(data.k);
+  const gap = 14, gridW = (PDF_W - 2 * M - gap) / 2, nameW = gridW * 0.52, dayW = (gridW - nameW) / 7;
+  let bottom = 0;
+  data.p.forEach((person, gi) => {
+    const x0 = M + gi * (gridW + gap);
+    let y = M + 26;
+    const headH = 22;
+    g.lineWidth = 0.75;
+    g.strokeRect(x0, y, gridW, headH);
+    g.font = font(12, "bold"); g.fillText(person.n, x0 + 4, y + 15);
+    DAY3.forEach((d, k) => {
+      const cx = x0 + nameW + k * dayW;
+      g.beginPath(); g.moveTo(cx, y); g.lineTo(cx, y + headH); g.stroke();
+      g.font = font(7.5, "bold"); g.textAlign = "center";
+      g.fillText(d, cx + dayW / 2, y + 9); g.fillText(String(addDays(sun, k).getDate()), cx + dayW / 2, y + 18);
+      g.textAlign = "left";
+    });
+    y += headH;
+    for (const [name, days, note] of person.r) {
+      const nl = wrap(name, nameW - 6, 8), tl = note ? wrap(note, nameW - 6, 6, "italic") : [];
+      const h = Math.max(18, 5 + nl.length * 9.5 + tl.length * 7.5);
+      g.strokeRect(x0, y, gridW, h);
+      g.fillStyle = "#000";
+      g.font = font(8); nl.forEach((l, i) => g.fillText(l, x0 + 3, y + 10 + i * 9.5));
+      g.font = font(6, "italic"); tl.forEach((l, i) => g.fillText(l, x0 + 3, y + 10 + nl.length * 9.5 + i * 7.5));
+      for (let k = 0; k < 7; k++) {
+        const cx = x0 + nameW + k * dayW;
+        g.beginPath(); g.moveTo(cx, y); g.lineTo(cx, y + h); g.stroke();
+        if (days.includes(k)) { g.lineWidth = 1; g.strokeRect(cx + dayW / 2 - 5, y + h / 2 - 5, 10, 10); g.lineWidth = 0.75; }
+      }
+      y += h;
+    }
+    bottom = Math.max(bottom, y);
+  });
+  const ny = bottom + 8, nh = Math.max(40, PDF_H - M - ny);
+  g.strokeRect(M, ny, PDF_W - 2 * M, nh);
+  g.font = font(9, "bold"); g.fillText("Notes", M + 5, ny + 12);
+  g.lineWidth = 0.5;
+  for (let ly = ny + 30; ly < ny + nh - 4; ly += 17) { g.beginPath(); g.moveTo(M + 5, ly); g.lineTo(PDF_W - M - 5, ly); g.stroke(); }
+  return cv;
+}
+
+/* Minimal one-page PDF wrapping a JPEG (DCTDecode) of the sheet. */
+function sheetPdf(data) {
+  const cv = drawSheet(data);
+  const jpg = atob(cv.toDataURL("image/jpeg", 0.92).split(",")[1]);   // binary string
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const push = x => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const bin = str => { const b = new Uint8Array(str.length); for (let i = 0; i < str.length; i++) b[i] = str.charCodeAt(i); return b; };
+  const content = `q ${PDF_W} 0 0 ${PDF_H} 0 0 cm /Im0 Do Q`;
+  push("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  const obj = (n, body) => { offs[n] = len; push(`${n} 0 obj\n`); body(); push("\nendobj\n"); };
+  obj(1, () => push("<< /Type /Catalog /Pages 2 0 R >>"));
+  obj(2, () => push("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"));
+  obj(3, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`));
+  obj(4, () => { push(`<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); push(bin(jpg)); push("\nendstream"); });
+  obj(5, () => push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+  const xref = len;
+  let x = `xref\n0 6\n0000000000 65535 f \n`;
+  for (let n = 1; n <= 5; n++) x += `${String(offs[n]).padStart(10, "0")} 00000 n \n`;
+  push(`${x}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+
 function printWeek(key) {
   buildSheet(key);
   if (!isStandalone()) { window.print(); return; }
-  const url = `${location.origin}${location.pathname}#print=${encodeURIComponent(utf8ToB64(JSON.stringify(sheetData(key))))}`;
-  const a = el("a", { href: url, target: "_blank", rel: "noopener" });
+  // Home-screen app: hand a PDF to the share sheet (Print is in it); otherwise open the PDF.
+  const blob = sheetPdf(sheetData(key));
+  const file = new File([blob], `chores-${key}.pdf`, { type: "application/pdf" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: `Chores ${weekRange(key)}` }).catch(e => {
+      if (e && e.name !== "AbortError") toast(`Could not open the share sheet: ${e.message}`);
+    });
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = el("a", { href: url, download: file.name, target: "_blank", rel: "noopener" });
   document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /* Print-only page: index.html#print=... shows just the sheet and opens the print dialog. */
